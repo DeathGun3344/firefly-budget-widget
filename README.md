@@ -35,7 +35,6 @@ Check the timestamp: transaction import delays in Firefly remain possible.
 
 Requires JDK 17, Android SDK 36, Gradle 8.11.1. Run `gradle assembleDebug testDebugUnitTest` and
 `node --test worker/worker.test.mjs` locally. GitHub Actions builds and tests on pushes and pull requests.
-For signed releases, set the four Android signing secrets in GitHub Actions, keep the keystore securely backed up,
-then increment versionCode/versionName in app/build.gradle.kts and push a matching version tag.
+For signed releases, set the single ANDROID_SIGNING_BUNDLE GitHub Actions secret containing the base64 PKCS12 keystore and password (alias release), keep the keystore securely backed up, then increment versionCode/versionName in app/build.gradle.kts and push a matching release/vX.Y.Z branch or version tag.
 The signed release publishes one universal APK and its SHA-256 digest. Obtainium can track stable releases directly.
 Never include the signing key, passwords, endpoint credentials or financial data in repository or release assets.

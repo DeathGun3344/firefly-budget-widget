@@ -1,7 +1,7 @@
 name: Build Android
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -29,7 +29,7 @@ jobs:
           name: debug-test-build
           path: app/build/outputs/apk/debug/*.apk
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -46,16 +46,18 @@ jobs:
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - name: Build signed APK
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
           umask 077
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          python -c 'import os, json, base64; data=json.loads(os.environ["ANDROID_SIGNING_BUNDLE"]); open(os.environ["ANDROID_KEYSTORE_PATH"],"wb").write(base64.b64decode(data["keystore"]))'
+          export ANDROID_KEYSTORE_PASSWORD="$(python -c 'import os,json;print(json.loads(os.environ["ANDROID_SIGNING_BUNDLE"])["password"])')"
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          export ANDROID_KEY_ALIAS="release"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          unset ANDROID_SIGNING_BUNDLE
           gradle --no-daemon assembleRelease
           APK=app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
@@ -64,4 +66,6 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes firefly-budget-widget.apk SHA256SUMS
+        run: |
+          tag="${GITHUB_REF_NAME#release/}"
+          gh release create "$tag" --target "$GITHUB_SHA" --generate-notes firefly-budget-widget.apk SHA256SUMS
