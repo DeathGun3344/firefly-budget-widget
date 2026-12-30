@@ -1,0 +1,8 @@
+{
+  "name": "firefly-budget-widget",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-30",
+  "workers_dev": false,
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "vars": { "BUDGET_TIME_ZONE": "Asia/Tokyo", "BUDGET_CURRENCY": "JPY" }
+}

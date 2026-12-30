@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Firefly Budget Widget</string>
+    <string name="widget_description">Remaining monthly budgets, with a last refresh timestamp.</string>
+</resources>
