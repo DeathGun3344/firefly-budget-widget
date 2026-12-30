@@ -10,7 +10,7 @@ data class Budget(val name: String, val spent: BigDecimal, val limit: BigDecimal
     val remaining get() = limit.subtract(spent)
     val ratio get() = if (limit.signum() <= 0) 1f else spent.divide(limit, 5, java.math.RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
 }
-data class Snapshot(val period: YearMonth, val currency: String, val updated: Instant, val budgets: List<Budget>) {
+data class Snapshot(val period: YearMonth, val currency: String, val updated: Instant, val budgets: List<Budget>, val financialSync: Instant? = null, val syncStatus: String? = null) {
     companion object {
         fun parse(raw: String): Snapshot {
             val json = JSONObject(raw)
@@ -27,7 +27,9 @@ data class Snapshot(val period: YearMonth, val currency: String, val updated: In
                 require(name.isNotBlank() && name.length <= 120 && limit.signum() >= 0)
                 Budget(name, spent, limit)
             }
-            return Snapshot(period, currency, updated, budgets)
+            val financialSync = json.optString("last_financial_sync_at").takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            val syncStatus = json.optString("last_financial_sync_status").takeIf { it == "ok" || it == "partial" }
+            return Snapshot(period, currency, updated, budgets, financialSync, syncStatus)
         }
     }
 }

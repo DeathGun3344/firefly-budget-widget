@@ -5,6 +5,7 @@ import androidx.work.*
 import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import java.util.concurrent.TimeUnit
@@ -36,19 +37,33 @@ class BudgetSync(context: Context, params: WorkerParameters) : CoroutineWorker(c
                         out.toString(Charsets.UTF_8.name())
                     }
                     store.store(raw)
+                    // A registration problem must not make an otherwise valid budget snapshot fail.
+                    runCatching { PushRegistration.register(applicationContext,endpoint,token,JSONObject(raw).optJSONObject("push_config")) }
                 } finally { conn.disconnect() }
             }.isSuccess
         }
         if (!success) store.markError()
+        schedule(applicationContext)
         BudgetWidget().updateAll(applicationContext)
         return if (success) Result.success() else Result.retry()
     }
     companion object {
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         fun schedule(context: Context) {
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork("budget_refresh",
-                ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<BudgetSync>(30, TimeUnit.MINUTES)
-                    .setConstraints(constraints).build())
+            val store = Store(context)
+            val hours = if (store.pushRegistered) 24L else 6L
+            // Replace the v0.1.x 30-minute work, and use an infrequent fallback
+            // while registered for FCM. Existing jobs keep their timing when unchanged.
+            if (store.periodicHours != hours) {
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork("budget_refresh",
+                    ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<BudgetSync>(hours, TimeUnit.HOURS)
+                        .setConstraints(constraints).build())
+                store.setPeriodicHours(hours)
+            } else {
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork("budget_refresh",
+                    ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<BudgetSync>(hours,TimeUnit.HOURS)
+                        .setConstraints(constraints).build())
+            }
         }
         fun refresh(context: Context) {
             WorkManager.getInstance(context).enqueueUniqueWork("budget_refresh_now", ExistingWorkPolicy.KEEP,

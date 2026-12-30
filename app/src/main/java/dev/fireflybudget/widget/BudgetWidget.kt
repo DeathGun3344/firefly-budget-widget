@@ -97,10 +97,16 @@ class BudgetWidget : GlanceAppWidget() {
                 }
             }
             Spacer(GlanceModifier.height(4.dp))
-            val stale = error || Duration.between(snapshot.updated, Instant.now()).toHours() >= 2
-            val timestamp = snapshot.updated.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))
-            Text((if (stale) "Stale · " else "Updated · ") + timestamp + " · " + list.size + " budgets",
-                style = TextStyle(color = ColorProvider(if (stale) amber else subtle), fontSize = 10.sp))
+            val fmt = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+            val sync = snapshot.financialSync
+            val stale = error || (sync != null && Duration.between(sync, Instant.now()).toHours() >= 8) ||
+                (sync == null && Duration.between(snapshot.updated, Instant.now()).toHours() >= 8)
+            val timestamp = snapshot.updated.atZone(ZoneId.systemDefault()).format(fmt)
+            val syncLabel = sync?.atZone(ZoneId.systemDefault())?.format(fmt) ?: "Not reported"
+            Text("Sync " + syncLabel + (if (snapshot.syncStatus == "partial") " · Partial" else ""),
+                style = TextStyle(color = ColorProvider(if (stale || snapshot.syncStatus == "partial") amber else subtle), fontSize = 10.sp))
+            Text((if (error) "Refresh failed · " else "Refreshed ") + timestamp,
+                style = TextStyle(color = ColorProvider(if (error) amber else subtle), fontSize = 10.sp))
         }
     }
 }

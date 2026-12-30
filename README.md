@@ -1,19 +1,19 @@
 # Firefly Budget Widget
 
 An Android home screen widget for the remaining amounts of monthly Firefly III budgets.
-Native Kotlin and Jetpack Glance, with automatic background refresh every 30 minutes (best effort) and manual refresh.
-The snapshot date and time are visible. Cached values are marked stale on failure.
+Native Kotlin and Jetpack Glance, with event-driven silent Firebase Cloud Messaging refresh, manual refresh, and a daily fallback (six-hour fallback until push registration succeeds).
+The widget shows the last actual financial synchronization and widget refresh separately. Cached values are marked stale on failure.
 
 ## Architecture
 
 Android widget → HTTPS budget-only gateway (Cloudflare Worker) → Firefly III.
-The gateway exposes `GET /budgets` only and requires a dedicated random widget token.
+The gateway exposes `GET /budgets` and authenticated `POST /push/register` (device registration only), and requires a dedicated random widget token.
 It retrieves budget names and limits from the Firefly API, returns only current calendar-month budget names,
 spent amounts and limits in the configured currency, and never forwards arbitrary URLs or writes.
 No account IDs, API credentials, transactions, or financial data are compiled into the app.
 
 The Firefly API token is a server-side Worker secret only. The phone holds a separate, revocable token
-encrypted via Android Keystore. Disable Android backup. No analytics.
+encrypted via Android Keystore. Disable Android backup. No analytics. FCM receives a device registration token and a data-only sync-completed signal; no financial records or amounts.
 
 ### Deploy gateway
 
@@ -23,6 +23,21 @@ Set `FIREFLY_BASE_URL`, `FIREFLY_PAT`, and `WIDGET_TOKEN` through Cloudflare sec
 Use a unique random token (at least 32 characters) for the widget.
 No redirect or public route should expose data without the scoped credential.
 Only the exact monthly limits in the configured currency are included. Unsupported mixed-currency spending fails closed.
+
+### Optional silent completion signals
+
+Create a Firebase project, register Android package `dev.fireflybudget.widget` (no Analytics needed), and set
+`FCM_CLIENT_CONFIG` to the client google-services.json as a Cloudflare Worker secret.
+Create a dedicated service account granting Firebase Cloud Messaging API Admin and set `FCM_SERVICE_ACCOUNT`
+to its service account JSON as a Worker secret. Never copy the private key to Android or GitHub.
+Bind a Workers KV namespace as `PUSH_STATE` and connect a Cloudflare Queue as a consumer of this Worker
+(batch size 1). The queue producer should send only the JSON message
+`{"type":"finance_sync_completed","completed_at":"<UTC ISO timestamp>","status":"ok"}`
+where status is `ok` or `partial`. Send it after validating the financial sync, never before.
+The Worker verifies, records and de-duplicates the completion marker and sends a normal-priority data-only FCM message.
+The Android app automatically registers its device with the authenticated gateway and uses a 24-hour fallback
+after successful registration. Google Play services and Android may delay background delivery.
+No Firebase configuration or credentials are part of the public repository.
 
 ### Install on Android
 

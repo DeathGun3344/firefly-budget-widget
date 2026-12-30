@@ -51,6 +51,6 @@ class SettingsActivity : Activity() {
             text = "Refresh now"
             setOnClickListener { BudgetSync.refresh(this@SettingsActivity); status.text = "Refresh requested. Check the timestamp on your widget." }
         })
-        screen.addView(label("The widget updates periodically when Android permits, and when you tap Refresh. Tap and hold your home screen to add it. Budget values are based on Firefly's latest recorded transactions."))
+        screen.addView(label("A silent FCM signal refreshes the widget after financial sync. Manual refresh remains available, plus a scheduled fallback when Android permits. Tap and hold your home screen to add it. Budget values are based on Firefly's latest recorded transactions."))
     }
 }

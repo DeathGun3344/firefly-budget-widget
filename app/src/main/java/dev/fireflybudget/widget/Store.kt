@@ -19,6 +19,13 @@ class Store(context: Context) {
     val endpoint: String? get() = prefs.getString("endpoint", null)
     val snapshot: Snapshot? get() = runCatching { prefs.getString("snapshot", null)?.let(Snapshot::parse) }.getOrNull()
     val error: Boolean get() = prefs.getBoolean("error", false)
+    val pushConfig: String? get() = prefs.getString("push_config", null)
+    val pushRegistered: Boolean get() = prefs.getBoolean("push_registered", false)
+    val periodicHours: Long get() = prefs.getLong("periodic_hours", 0)
+    fun setPeriodicHours(value: Long) { prefs.edit().putLong("periodic_hours",value).apply() }
+    fun setPushConfig(value: String) { prefs.edit().putString("push_config",value).apply() }
+    fun setPushRegistered(value: Boolean) { prefs.edit().putBoolean("push_registered",value).apply() }
+    fun clearPush() { prefs.edit().remove("push_config").remove("push_registered").apply() }
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey("firefly-widget-credential", null) as? SecretKey)?.let { return it }
@@ -40,6 +47,8 @@ class Store(context: Context) {
         val uri = URI(raw.trim())
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null && uri.query == null) { "Enter an HTTPS endpoint without credentials or query." }
         require(token.length in 24..512 && !token.any { it.isWhitespace() }) { "Enter the widget access token." }
+        val changed = endpoint != uri.toASCIIString() || this.token() != token
+        if (changed) clearPush()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val encoded = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(cipher.doFinal(token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
