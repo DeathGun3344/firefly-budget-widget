@@ -80,9 +80,10 @@ export async function handle(request, env, fetchImpl = fetch, now = new Date()) 
   if (request.method !== "GET") return json({error:"Method not allowed"},405);
   const mobileSecret = env.WIDGET_TOKEN;
   const pat = env.FIREFLY_PAT;
-  if (typeof mobileSecret !== "string" || mobileSecret.length < 32 || !pat) return json({error:"Not configured"},503);
+  if (typeof mobileSecret !== "string" || mobileSecret.length < 32) return json({error:"Not configured"},503);
   const auth = request.headers.get("Authorization") ?? "";
   if (!(await equal(auth, "Bearer " + mobileSecret))) return json({error:"Unauthorized"},401);
+  if (!pat) return json({error:"Not configured"},503);
   try {
     const source = new URL(env.FIREFLY_BASE_URL);
     if(source.protocol!=="https:" || source.username || source.password || source.search || source.hash) throw Error("Invalid source");
