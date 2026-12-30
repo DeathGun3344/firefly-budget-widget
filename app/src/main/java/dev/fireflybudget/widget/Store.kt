@@ -15,17 +15,21 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 
 class Store(context: Context) {
+    companion object { private val snapshotLock = Any() }
     private val prefs = context.getSharedPreferences("budget_widget", Context.MODE_PRIVATE)
     val endpoint: String? get() = prefs.getString("endpoint", null)
     val snapshot: Snapshot? get() = runCatching { prefs.getString("snapshot", null)?.let(Snapshot::parse) }.getOrNull()
     val error: Boolean get() = prefs.getBoolean("error", false)
+    val errorReason: String? get() = prefs.getString("error_reason", null)
     val pushConfig: String? get() = prefs.getString("push_config", null)
     val pushRegistered: Boolean get() = prefs.getBoolean("push_registered", false)
+    val pushDelivered: Boolean get() = prefs.getBoolean("push_delivered", false)
+    fun setPushDelivered() { prefs.edit().putBoolean("push_delivered", true).apply() }
     val periodicHours: Long get() = prefs.getLong("periodic_hours", 0)
     fun setPeriodicHours(value: Long) { prefs.edit().putLong("periodic_hours",value).apply() }
     fun setPushConfig(value: String) { prefs.edit().putString("push_config",value).apply() }
     fun setPushRegistered(value: Boolean) { prefs.edit().putBoolean("push_registered",value).apply() }
-    fun clearPush() { prefs.edit().remove("push_config").remove("push_registered").apply() }
+    fun clearPush() { prefs.edit().remove("push_config").remove("push_registered").remove("push_delivered").apply() }
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey("firefly-widget-credential", null) as? SecretKey)?.let { return it }
@@ -52,14 +56,21 @@ class Store(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val encoded = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
             Base64.encodeToString(cipher.doFinal(token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-        check(prefs.edit().putString("endpoint", uri.toASCIIString()).putString("token", encoded).remove("snapshot").putBoolean("error", false).commit())
+        check(prefs.edit().putString("endpoint", uri.toASCIIString()).putString("token", encoded).remove("snapshot").remove("error_reason").putBoolean("error", false).commit())
     }
-    fun store(raw: String) { Snapshot.parse(raw); prefs.edit().putString("snapshot", raw).putBoolean("error", false).apply() }
-    fun markError() { prefs.edit().putBoolean("error", true).apply() }
+    fun store(raw: String) = synchronized(snapshotLock) {
+        val incoming = Snapshot.parse(raw)
+        if (snapshot?.updated?.isAfter(incoming.updated) == true) return
+        prefs.edit().putString("snapshot", raw).remove("error_reason").putBoolean("error", false).apply()
+    }
+    fun markError(reason: String, started: java.time.Instant) = synchronized(snapshotLock) {
+        if (snapshot?.updated?.isAfter(started) == true) return@synchronized
+        prefs.edit().putBoolean("error", true).putString("error_reason", reason).apply()
+    }
     fun observe() = callbackFlow {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(snapshot to error) }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Triple(snapshot, error, errorReason)) }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        trySend(snapshot to error)
+        trySend(Triple(snapshot, error, errorReason))
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     fun clear() { prefs.edit().clear().commit() }

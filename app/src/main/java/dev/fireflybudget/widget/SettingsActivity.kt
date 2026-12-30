@@ -32,7 +32,7 @@ class SettingsActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         screen.addView(token)
-        val status = label(if (store.endpoint == null) "Not configured" else "Connection configured. Leave the token blank to retain it.")
+        val status = label(if (store.endpoint == null) "Not configured" else "Connection configured. Leave the token blank to retain it." + (store.errorReason?.let { "\nLast refresh error: " + it } ?: "") + if (store.pushDelivered) "\nAutomatic push refresh confirmed." else if (store.pushRegistered) "\nPush registered; automatic refresh not yet confirmed." else "")
         screen.addView(status)
         screen.addView(Button(this).apply {
             text = "Save & refresh"

@@ -49,13 +49,13 @@ class BudgetWidget : GlanceAppWidget() {
         val store = Store(context)
         provideContent {
             val flow = remember { store.observe() }
-            val data by flow.collectAsState(initial = store.snapshot to store.error)
-            Content(data.first, data.second)
+            val data by flow.collectAsState(initial = Triple(store.snapshot, store.error, store.errorReason))
+            Content(data.first, data.second, data.third)
         }
     }
 
     @Composable
-    private fun Content(snapshot: Snapshot?, error: Boolean) {
+    private fun Content(snapshot: Snapshot?, error: Boolean, errorReason: String?) {
         Column(modifier = GlanceModifier.fillMaxSize().background(background).padding(12.dp)) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("BUDGETS", modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity<SettingsActivity>()),
@@ -64,7 +64,7 @@ class BudgetWidget : GlanceAppWidget() {
                     style = TextStyle(color = ColorProvider(mint), fontSize = 11.sp))
             }
             if (snapshot == null) {
-                Text(if (error) "Cannot refresh" else "Tap to connect", modifier = GlanceModifier.clickable(actionStartActivity<SettingsActivity>()),
+                Text(if (error) "Cannot refresh: " + (errorReason ?: "Try again") else "Tap to connect", modifier = GlanceModifier.clickable(actionStartActivity<SettingsActivity>()),
                     style = TextStyle(color = ColorProvider(white), fontSize = 15.sp))
                 return@Column
             }
@@ -105,8 +105,10 @@ class BudgetWidget : GlanceAppWidget() {
             val syncLabel = sync?.atZone(ZoneId.systemDefault())?.format(fmt) ?: "Not reported"
             Text("Sync " + syncLabel + (if (snapshot.syncStatus == "partial") " · Partial" else ""),
                 style = TextStyle(color = ColorProvider(if (stale || snapshot.syncStatus == "partial") amber else subtle), fontSize = 10.sp))
-            Text((if (error) "Refresh failed · " else "Refreshed ") + timestamp,
+            Text("Refreshed " + timestamp,
                 style = TextStyle(color = ColorProvider(if (error) amber else subtle), fontSize = 10.sp))
+            if (error) Text("Refresh failed" + (errorReason?.let { " · " + it } ?: ""),
+                style = TextStyle(color = ColorProvider(amber), fontSize = 10.sp))
         }
     }
 }

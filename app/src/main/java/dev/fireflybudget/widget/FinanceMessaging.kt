@@ -15,6 +15,9 @@ import java.net.URL
 import java.net.URI
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
+import androidx.work.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object PushRegistration {
     // Configuration is received only from the authenticated budget gateway.
@@ -31,9 +34,9 @@ object PushRegistration {
         return FirebaseApp.initializeApp(context.applicationContext, options)
     }
 
-    fun register(context: Context, endpoint: String, credential: String, config: JSONObject?) {
+    fun register(context: Context, endpoint: String, credential: String, config: JSONObject?): Boolean {
         val store = Store(context)
-        if (config == null) { store.clearPush(); return }
+        if (config == null) { store.clearPush(); return false }
         val raw = config.toString()
         val success = runCatching {
             val base = URI(endpoint)
@@ -60,6 +63,27 @@ object PushRegistration {
         }.isSuccess
         // Never switch to daily fallback unless the scoped recipient was registered.
         store.setPushRegistered(success)
+        return success
+    }
+}
+
+class PushRegistrationWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val store = Store(applicationContext)
+        val endpoint = store.endpoint ?: return Result.success()
+        val token = store.token() ?: return Result.failure()
+        val config = store.pushConfig?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return Result.success()
+        val success = withContext(Dispatchers.IO) { PushRegistration.register(applicationContext, endpoint, token, config) }
+        BudgetSync.schedule(applicationContext)
+        return if (success) Result.success() else if (runAttemptCount < 2) Result.retry() else Result.failure()
+    }
+    companion object {
+        fun enqueue(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork("budget_push_registration", ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<PushRegistrationWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
+        }
     }
 }
 
@@ -71,11 +95,11 @@ class WidgetApplication : Application() {
 }
 class FinanceMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["type"] == "finance_synced" && Store(this).endpoint != null) BudgetSync.refresh(this)
+        if (message.data["type"] == "finance_synced" && Store(this).endpoint != null) BudgetSync.refresh(this, "push")
     }
     override fun onNewToken(token: String) {
         // Fetch and re-register through the same authenticated endpoint, no visible notification.
-        if (Store(this).endpoint != null) BudgetSync.refresh(this)
+        if (Store(this).endpoint != null) PushRegistrationWorker.enqueue(this)
     }
 }
 class AppUpdateReceiver : BroadcastReceiver() {

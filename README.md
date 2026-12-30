@@ -1,8 +1,8 @@
 # Firefly Budget Widget
 
 An Android home screen widget for the remaining amounts of monthly Firefly III budgets.
-Native Kotlin and Jetpack Glance, with event-driven silent Firebase Cloud Messaging refresh, manual refresh, and a daily fallback (six-hour fallback until push registration succeeds).
-The widget shows the last actual financial synchronization and widget refresh separately. Cached values are marked stale on failure.
+Native Kotlin and Jetpack Glance, with event-driven silent Firebase Cloud Messaging refresh, manual refresh, and a daily fallback (six-hour fallback until push registration and a push-triggered refresh succeed).
+The widget shows the last actual financial synchronization and widget refresh separately. Cached values are marked stale on failure, with a short sanitized error reason. Manual refresh and new sync events replace delayed retries; push registration runs independently of the budget download.
 
 ## Architecture
 
