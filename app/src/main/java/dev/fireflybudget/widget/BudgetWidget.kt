@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import androidx.glance.*
 import androidx.glance.action.actionStartActivity
@@ -15,6 +14,8 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.*
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.layout.*
 import androidx.glance.text.*
 import androidx.glance.unit.ColorProvider
@@ -42,8 +43,7 @@ class RefreshBudgets : ActionCallback {
 }
 
 class BudgetWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(DpSize(140.dp, 110.dp), DpSize(240.dp, 180.dp),
-        DpSize(300.dp, 250.dp), DpSize(300.dp, 360.dp)))
+    override val sizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         BudgetSync.schedule(context)
         val store = Store(context)
@@ -56,7 +56,6 @@ class BudgetWidget : GlanceAppWidget() {
 
     @Composable
     private fun Content(snapshot: Snapshot?, error: Boolean) {
-        val height = LocalSize.current.height
         Column(modifier = GlanceModifier.fillMaxSize().background(background).padding(12.dp)) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("BUDGETS", modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity<SettingsActivity>()),
@@ -71,30 +70,36 @@ class BudgetWidget : GlanceAppWidget() {
             }
             val currency = Currency.getInstance(snapshot.currency)
             val nf = NumberFormat.getCurrencyInstance(java.util.Locale.JAPAN).apply { this.currency = currency; maximumFractionDigits = currency.defaultFractionDigits.coerceAtLeast(0) }
-            val count = when {
-                height < 150.dp -> 1
-                height < 230.dp -> 3
-                height < 320.dp -> 4
-                else -> 7
-            }
             val priority = listOf("Food", "Leisure", "Transportation", "Household & Essentials")
             val list = snapshot.budgets.sortedWith(compareBy<Budget> { if (it.remaining.signum() < 0) 0 else 1 }
                 .thenBy { priority.indexOf(it.name).let { n -> if (n < 0) 100 else n } }.thenBy { it.name })
             Text(snapshot.period.toString() + " · left to spend", style = TextStyle(color = ColorProvider(subtle), fontSize = 10.sp))
-            if (list.isEmpty()) Text("No monthly limits", style = TextStyle(color = ColorProvider(subtle), fontSize = 12.sp))
-            for (budget in list.take(count)) {
-                Spacer(GlanceModifier.height(6.dp))
-                val color = if (budget.remaining.signum() < 0) red else if (budget.ratio >= .85f) amber else mint
-                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(budget.name, GlanceModifier.defaultWeight(), maxLines = 1, style = TextStyle(color = ColorProvider(white), fontSize = 12.sp))
-                    Text(nf.format(budget.remaining), style = TextStyle(color = ColorProvider(color), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+            // Glance Column/Row children are bounded by RemoteViews. Each budget
+            // is a single lazy list item, so no rows or progress indicators are dropped.
+            LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                if (list.isEmpty()) {
+                    item {
+                        Text("No monthly limits", style = TextStyle(color = ColorProvider(subtle), fontSize = 12.sp))
+                    }
                 }
-                LinearProgressIndicator(budget.ratio, GlanceModifier.fillMaxWidth().height(4.dp), ColorProvider(color), ColorProvider(Color(0xFF42675D)))
+                items(list) { budget ->
+                    val color = if (budget.remaining.signum() < 0) red else if (budget.ratio >= .85f) amber else mint
+                    Column(GlanceModifier.fillMaxWidth().padding(top = 5.dp, bottom = 3.dp)) {
+                        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(budget.name, GlanceModifier.defaultWeight(), maxLines = 1,
+                                style = TextStyle(color = ColorProvider(white), fontSize = 12.sp))
+                            Text(nf.format(budget.remaining),
+                                style = TextStyle(color = ColorProvider(color), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                        }
+                        LinearProgressIndicator(budget.ratio, GlanceModifier.fillMaxWidth().height(4.dp),
+                            ColorProvider(color), ColorProvider(Color(0xFF42675D)))
+                    }
+                }
             }
-            Spacer(GlanceModifier.defaultWeight())
+            Spacer(GlanceModifier.height(4.dp))
             val stale = error || Duration.between(snapshot.updated, Instant.now()).toHours() >= 2
             val timestamp = snapshot.updated.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MM/dd HH:mm"))
-            Text((if (stale) "Stale · " else "Updated · ") + timestamp + if (list.size > count) " · +" + (list.size - count) else "",
+            Text((if (stale) "Stale · " else "Updated · ") + timestamp + " · " + list.size + " budgets",
                 style = TextStyle(color = ColorProvider(if (stale) amber else subtle), fontSize = 10.sp))
         }
     }
